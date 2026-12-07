@@ -42,7 +42,10 @@ on day one: what changed, what breaks and how to find out before your users do.
   so check before you patch.
 - **Many IL2CPP bugs compile cleanly.** C# arrays you pass in get copied, private fields became properties, the game's
   collections aren't C# collections, and names written as strings (`TypeByName`, `AccessTools.Field`, `"_field"`)
-  are invisible to the compiler. [docs/04](docs/04-il2cpp-traps.md) lists 27 of them with fixes.
+  are invisible to the compiler. [docs/04](docs/04-il2cpp-traps.md) lists 29 of them with fixes.
+- **Unity math is slow now.** Every `Mathf` call, `Vector`/`Color` operator, even `Vector2.zero`, is a native call with a boxed
+  result. One loading screen's per-frame cost went up about 5x with unchanged code. `tools/managedmath` rewrites the math to
+  managed copies, verified by the compiler.
 - **Some things that were harmless on Mono crash the game.** Unity calls from a worker thread, an exception escaping a Unity
   override, and a few generated interop wrappers with invalid IL all kill the process, often without a log line.
   [docs/04](docs/04-il2cpp-traps.md) covers each one and how to triage a crash dump; `tools/jitcheck` finds the broken

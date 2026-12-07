@@ -52,6 +52,19 @@ On a given DLL or folder:
 | `meta.cs <dll> stats` | type/method counts |
 | `typenames.cs <interopDir>` | writes `interop-types.txt` (game reference types, for `il2cppfix.py`) |
 | `implicit.cs <plugin.dll>` | every implicit C# array → IL2CPP array copy in your built plugin (trap 3) |
+| `unitymath.cs <plugin.dll> [top]` | Unity value-type math call sites per method (each one native and boxed, trap 28) |
+| `callees.cs <Assembly or dll> <Type> [regex]` | what a method's body calls: NATIVE (runtime_invoke) or managed |
+
+## managedmath
+
+Roslyn rewriter for trap 28: Unity math → [`templates/UMath.cs`](../templates/UMath.cs). Reads the project's compile items and
+references from MSBuild, rewrites what binds to Unity's `Mathf`/`Vector2/3/4`/`Color`/`Color32`/`Rect`/`Bounds`/`Matrix4x4`
+members, then recompiles and checks every rewritten call binds to the managed overload with the original parameter types. Without
+`--write` it only reports.
+```
+dotnet run --project tools/managedmath -c Release -- src/MyMod/MyMod.csproj MyMod [--write]
+```
+It needs `SPT5_PATH` and a project that builds. Commit or back up first; it rewrites files in place.
 
 ## jitcheck
 

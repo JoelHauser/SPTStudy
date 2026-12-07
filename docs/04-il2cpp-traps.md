@@ -204,3 +204,34 @@ threw an exception`. The game's Newtonsoft is an IL2CPP copy; its generic method
 setters work: `mesh.vertices = arr; mesh.colors32 = arr;` (and `SetUVs`, ranged `SetTriangles` are fine).
 You can find these without the game: `tools/jitcheck` JIT-compiles every interop method a plugin can reach (following calls
 inside the interop) and lists the invalid ones. It found exactly the two that failed in game.
+
+### 28. Unity math is native, and every result is boxed
+
+Trap 22 is the tip of it. In the interop **every** member of Unity's value types is an `il2cpp_runtime_invoke` whose result
+comes back boxed on the IL2CPP heap: `Mathf.Clamp01/Lerp/Max/Sin/Round`, every `Vector2`/`Vector3`/`Color` operator, `.magnitude`,
+`.normalized`, `Vector3.Dot`, `Matrix4x4.MultiplyVector`, `Color32 ↔ Color` conversions, even `Vector2.zero`, `Color.white` and
+`Rect.width`. Each `a - b` is a native round trip plus a garbage allocation where Mono ran a few instructions. Implicit
+conversions hide them: `list.Add(vector2)` into a `Vector3` list is a native call.
+
+Measured: CLASSIFIED's loading terminal went from 0.7–0.8 ms/frame on 4.1 to 3.8 ms/frame on 5.x with the same code. The ports
+had ~2,900 such call sites, 1,439 in CLASSIFIED alone.
+
+`tools/callees.cs` shows what an interop method's body calls (NATIVE or managed); `tools/unitymath.cs` counts these call sites
+per method of a built plugin. The fix is [`templates/UMath.cs`](../templates/UMath.cs), managed copies of the Unity math
+(ported from Unity's C#: same formulas, epsilons, banker's rounding), applied by **`tools/managedmath`**, a Roslyn rewriter
+that compiles the mod with its real references, rewrites only what the compiler binds to the Unity members, then recompiles
+and checks every rewritten call binds to the UMath overload with exactly the original parameter types:
+```
+dotnet run --project tools/managedmath -c Release -- src/MyMod/MyMod.csproj MyMod          # report
+dotnet run --project tools/managedmath -c Release -- src/MyMod/MyMod.csproj MyMod --write  # rewrite + add UMath.cs
+```
+It leaves alone lifted (nullable) operators, setters and anything without a managed copy (quaternion construction,
+`Bounds.Encapsulate`), and reports those. The same goes for struct *fields*: `v.x` is a plain read and was never the problem.
+
+### 29. Reading game objects in a loop allocates
+
+Every read of a reference-typed field or property of a game object (`textInfo.characterInfo`, `meshInfo[i].colors32`) makes a new
+wrapper object; non-blittable structs (TextMeshPro's `TMP_CharacterInfo`, `TMP_MeshInfo`) come back as wrappers too, and
+`TMP_Text.text` copies the native string into a new managed one each read. Code that read these per character per frame on Mono
+(cheap field access) allocates hundreds of objects per frame on IL2CPP. Read them once outside the loop, cache per-mesh
+arrays, and compare strings only when something changed (TextMeshPro's `TEXT_CHANGED` event tells you).

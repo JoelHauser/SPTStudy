@@ -18,6 +18,10 @@ Things that are assumed, inferred or simply not run yet. If you confirm or refut
 - **Name Plate's console hook.** `ConsoleScreen.SetVisible` instead of the inlined `PullUpConsole`. It's the obvious caller, but
   unrun.
 
+- **How much managedmath gives back (trap 28).** The rewrite removed ~2,900 native math call sites from the ports; whether
+  CLASSIFIED's terminal returns from 3.8 to its 4.1 cost of ~0.8 ms/frame hasn't been measured yet. Other interop costs
+  (setting `TMP_Text.text`, transform reads) remain and may account for part of it.
+
 ## Inferences
 
 - **Why `OnPopulateMesh` crashed (trap 23).** The stack shows our override calling `VertexHelper.Clear` on something that

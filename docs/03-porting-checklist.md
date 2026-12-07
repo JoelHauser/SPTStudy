@@ -79,6 +79,12 @@ inputs (`SetPixels32`...) are fine.
 - Any worker thread or `Task.Run` that touches Unity or the game: `using var t = MainThread.AttachToIl2Cpp();` (trap 21).
 - Every method native code calls into (Unity overrides, injected callbacks): wrap in try/catch (trap 23).
 
+## 9b. Unity math
+
+`dotnet run --project tools/managedmath -c Release -- <csproj> <Namespace> --write` moves Mathf/Vector/Color/Rect math to managed
+code (trap 28). Run it after the mechanical rewrites, then `tools/unitymath.cs` on the build: what's left should be rare paths.
+For per-frame loops over game objects, hoist field reads out of the loop (trap 29).
+
 ## 10. Invalid interop wrappers
 
 `dotnet run --project tools/jitcheck -- <SPT5> --refs bin/Release/MyMod.dll`. It JIT-compiles every game method your
