@@ -248,3 +248,83 @@ wrapper object; non-blittable structs (TextMeshPro's `TMP_CharacterInfo`, `TMP_M
 `TMP_Text.text` copies the native string into a new managed one each read. Code that read these per character per frame on Mono
 (cheap field access) allocates hundreds of objects per frame on IL2CPP. Read them once outside the loop, cache per-mesh
 arrays, and compare strings only when something changed (TextMeshPro's `TEXT_CHANGED` event tells you).
+
+### 30. Whole Unity types can be stripped
+
+Unity strips what the game's own code never calls, and sometimes that is a whole type. EFT 1.3.5 has no
+`ParticleSystem.ShapeModule`, `ColorOverLifetimeModule`, `SizeOverLifetimeModule` or `TextureSheetAnimationModule` in the
+interop, and `ParticleSystem.shape`/`.colorOverLifetime`/... are gone with them. `Renderer.GetClosestReflectionProbes` and the
+generic `AssetBundle.LoadAllAssets<T>()` are gone too. Il2CppInterop "unstrips" some members of types that survive (you'll see
+`..._InjectedDelegate` fields), but never a type that is missing.
+
+The engine's native code is all still there. Call it the way the unstripped members do: `IL2CPP.ResolveICall<TDelegate>(name)`.
+The names and signatures are in the Unity reference assemblies BepInEx downloads for the game's exact version
+(`BepInEx\unity-libs\UnityEngine.*.dll`): read them as metadata (e.g. with `MetadataLoadContext`); methods marked
+`InternalCall` are the native entry points. For a module struct, `this` is a pointer to the struct, whose only field is the
+`ParticleSystem`'s IL2CPP object pointer; curve and gradient setters take `MinMaxCurveBlittable`/`MinMaxGradientBlittable`
+(both survive in the interop) by pointer, with `AnimationCurve.m_Ptr` / `Gradient.m_Ptr` as the handles:
+```csharp
+delegate void SetBool(IntPtr self, byte value);
+var setEnabled = IL2CPP.ResolveICall<SetBool>("UnityEngine.ParticleSystem/ShapeModule::set_enabled");
+var self = ps.Pointer;
+setEnabled((IntPtr)(&self), 1);
+```
+Resolve lazily and treat a failure as "leave the default": a renamed icall then costs a log line, not the plugin. *Observed:*
+the types are missing and the signatures above are what `unity-libs` declares. *Inferred:* the calling convention, copied from
+the interop's own unstripped delegates (`set_prewarmDelegate.Invoke(IntPtr @this, bool value)`); not yet run in game.
+
+The generic `LoadAllAssets<T>` is the easy case: `bundle.LoadAllAssets(Il2CppType.Of<T>())`, then `TryCast<T>()` each result.
+
+### 31. Patch signatures aren't checked by the compiler
+
+A Harmony patch method is matched to its target by parameter name and type at patch time, so everything 1.3.5 changed in a
+signature compiles and then fails, silently or with an exception that a per-class try/catch swallows:
+- `___field` injection (trap 16);
+- `float? amount` where the target now takes `Il2CppSystem.Nullable<float>`;
+- `ref Task<GameObject> __result` where the target returns an `Il2CppSystem.Threading.Tasks.Task<GameObject>`;
+- a `typeof(float?)` in a `TargetMethods()` type list, which then finds nothing.
+
+`tools/patchsig.cs` checks every `[HarmonyPatch]` patch in a built plugin against the interop: the target exists and is one
+overload, `__instance` fits, `__result` is the return type, each named argument exists with that type. It found five of
+these in a port that built cleanly. It can't see patches made in code (`harmony.Patch(...)`, `ModulePatch`, `TargetMethod`):
+read those by hand with `sigs.cs`.
+
+### 32. An inlined target usually has a patchable neighbour
+
+Before giving up on an `[InlinedInto]` target, look at what it does and where it sits:
+- **Its body may be a virtual or interface call**, which survives inlining. `HealthEffectsComponent.UseTime` is inlined into
+  three callers, but its body is `_template.UseTime` through an interface, so a postfix on `FoodDrinkTemplate`'s explicit
+  implementation (`"EFT.InventoryLogic.IHealthEffectsComponentTemplate.get_UseTime"`) sees every read.
+- **Its neighbours in the caller may not be inlined.** `Player.IkProcess` (sets the IK targets) is inlined into `VisualPass`,
+  but in 4.1's `VisualPass` it is followed by `AdjustElbows` and `IkApply` (the solve) and preceded by
+  `PlayerBones.RotateHead`, all still real calls on 1.3.5. A prefix on `AdjustElbows` is where an `IkProcess` postfix was; a
+  `RotateHead` postfix (filtered to the right player's bones) is where its prefix was. Read the order from the 4.1 IL
+  (Mono.Cecil over the 4.1 `Assembly-CSharp`), and check each neighbour isn't inlined itself.
+- **A base method inlined into one override**: `ItemView.UpdateStaticInfo` lives on in `GridItemView.UpdateStaticInfo`.
+
+*Inferred:* that 1.3.5 calls them in the same order as 4.1. The neighbours' caller counts (1, from `VisualPass`) fit it.
+
+### 33. Finding a target by reading its IL doesn't work any more
+
+Some 4.1 mods found a compiler-generated method by scanning its IL (say, the closure that calls `string.IndexOf`), because its
+generated name changes between game versions. Interop method bodies are trampolines: the scan finds nothing, and the patch
+quietly isn't applied. Read the 4.1 IL to learn the closure's *shape* (its fields, which of its lambdas does what), then find the
+1.3.5 closure by shape in the interop: field names and types (interop exposes them as properties), parameter and return types,
+and the order of its `_b__N` lambdas. One flea-market closure kept its layout but its search text changed from a `string value` to
+a `SearchQuery query` struct (text in `_text`).
+
+### 34. Generic methods may not patch
+
+A Harmony patch on a generic method's instantiation (`Setup<T>`, through `MakeGenericMethod`) goes through the IL2CPP
+detour for one native method that is shared by every reference-type `T`. Whether Il2CppInterop's Harmony support accepts it
+isn't settled here. Keep the patch in its own try/catch and add a fallback on the first non-generic call that follows it
+(`MedsController.Spawn` after `Setup<T>`), guarded so it only acts when the generic patch didn't run. *Not yet run in game.*
+
+### 35. A generic your plugin creates may not exist natively
+
+`new Il2CppSystem.Collections.Generic.List<AnimatorClipInfo>()` compiles, but IL2CPP only has native code for the
+instantiations the game itself used. For a value-type argument there is no shared fallback (reference types share one
+`__Canon` instantiation, so `List<SomeGameClass>` is safe). Prefer the API's array or indexer overloads:
+`animator.GetCurrentAnimatorClipInfo(layer)` returns an array; `overrideController[clip] = newClip` instead of building the
+`List<KeyValuePair<AnimationClip, AnimationClip>>` that `GetOverrides`/`ApplyOverrides` want. *Inferred* from how IL2CPP
+generates generics; the safe overloads were used instead of testing it.

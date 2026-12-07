@@ -54,6 +54,7 @@ On a given DLL or folder:
 | `implicit.cs <plugin.dll>` | every implicit C# array → IL2CPP array copy in your built plugin (trap 3) |
 | `unitymath.cs <plugin.dll> [top]` | Unity value-type math call sites per method (each one native and boxed, trap 28) |
 | `callees.cs <Assembly or dll> <Type> [regex]` | what a method's body calls: NATIVE (runtime_invoke) or managed |
+| `patchsig.cs <plugin.dll>` | every `[HarmonyPatch]` patch checked against its interop target: target exists, `__instance`/`__result`/named arguments have the target's types, no `___field` (traps 16, 31). Patches made in code (`harmony.Patch`, `ModulePatch`, `TargetMethod`) are listed or not seen: check those by hand |
 
 ## managedmath
 
@@ -65,6 +66,8 @@ members, then recompiles and checks every rewritten call binds to the managed ov
 dotnet run --project tools/managedmath -c Release -- src/MyMod/MyMod.csproj MyMod [--write]
 ```
 It needs `SPT5_PATH` and a project that builds. Commit or back up first; it rewrites files in place.
+It passes the install to MSBuild as `SPTPath`; a project that names it differently (`SptRoot`, say) gets it from an environment
+variable of that name (`$env:SptRoot = $env:SPT5_PATH`): MSBuild reads environment variables as properties.
 
 Notes from building it, for anyone extending these tools:
 - `dotnet build -getItem:ReferencePath` on an up-to-date project returns **no** references. Run
