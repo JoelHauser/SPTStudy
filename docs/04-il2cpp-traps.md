@@ -129,7 +129,8 @@ atlas-packed. See [08](08-assets-ui-imgui.md).
 
 `TypeByName("SPT.Common.Http.RequestHandler")` is `SPTushonka.Common.Http.RequestHandler` on SPT 5, and even the right name
 can fail: **your plugin may load before SPT's**, so its assembly isn't loaded when you look. Reference it directly. Parameters
-looked up by name can be gone (`inRaid` on `SimpleStashPanel.Show`).
+looked up by name can be gone (`inRaid` on `SimpleStashPanel.Show`). Grep the whole solution, not just the file you fixed:
+the same lookup hid in a second mod and turned its server sync off silently (one warning line, no error).
 
 ### 21. Worker threads must attach to IL2CPP
 

@@ -4,8 +4,9 @@ Things that are assumed, inferred or simply not run yet. If you confirm or refut
 
 ## Not yet seen in game
 
-- **Forecaster applying weather in raid.** The seed and the radar draw are fixed; whether `IWeatherController.SetWeatherNodes`
-  on 1.3.5 gives the same result as 4.1's `WeatherController` is untested.
+- **Forecaster applying weather in raid.** The seed and the radar draw are fixed, and a raid ran without errors, but the
+  weather replacement is only logged with "Log weather details" on, so whether `IWeatherController.SetWeatherNodes` on 1.3.5
+  gives the same result as 4.1's `WeatherController` is still unconfirmed.
 - **Blizzard.** 1.3.5 has no snow `StormFactor`. Is there a new switch for heavy snow, or is it gone?
 - **Loading-screen step mapping** (ACCESS GRANTED, CLASSIFIED). The steps were mapped from 1.3.5's `MENU LOAD PROFILE` milestones
   and `EMatchingStage`. The order and timing match the log, but whether every stage fires in every raid type (scav, transit,

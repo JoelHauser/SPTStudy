@@ -38,7 +38,9 @@ objects kept working because equality is by native pointer (trap 6).
 
 Both were UI placement mods, and both hit trap 3: `GetWorldCorners` into a C# array silently returned zeros, so everything
 would have been placed at the screen origin. Plate Durability also used Harmony `___field` injection (trap 16); 1.3.5 named
-the tooltip types it needed, so it uses them directly.
+the tooltip types it needed, so it uses them directly. Its first game run showed the detailed tooltip patch failing with an
+ambiguous match: `MultiLineTooltip.Show` and the base class's `Tooltip.Show` (see [07](07-eft-1.3.5-api-changes.md)).
+Healthy Inventory's in-raid layout check passed on the first run.
 
 ## Cabinet Looter
 
@@ -96,6 +98,8 @@ CLASSIFIED was confirmed working after these fixes; ACCESS GRANTED shares them a
   label is a lambda found by shape, `ConsoleScreen.PullUpConsole` is inlined (hook `SetVisible`), and the stats window's
   `Show` has 11 parameters.
 - The client's settings file is parsed with `System.Text.Json`, configured to be as lenient as Newtonsoft was.
+- **Found in the first game run:** sharing was off. It still looked up `SPT.Common.Http.RequestHandler` by name, the exact bug
+  already fixed in Ultrawide Stash (trap 20). One warning line was the only sign.
 - The **editor tool** extracts the game's icons with AssetsTools.NET, which can't read Unity 6000.5 `Sprite`/`SpriteAtlas` out of
   the box, and most icons are atlas-packed. See [08](08-assets-ui-imgui.md). After the fix it extracts all 1,775 sprites.
 
