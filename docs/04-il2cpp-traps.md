@@ -96,6 +96,10 @@ static bool IsNative(Exception e, string type) =>
   you added so you can remove it.
 - `button.OnClick.AddListener((UnityAction)(Action)(() => ...))`.
 - IMGUI: `GUI.Window(id, rect, (Action<int>)DrawWindow, ...)`. Cache the converted delegate in a field.
+- This fork's interop also generates extension overloads that take managed delegates (e.g.
+  `TMPro_EventManager.TEXT_CHANGED_EVENT.Add(OnTextChanged)` via `UnityTextMeshProArgumentExtensions`). They convert on every call,
+  but the conversion is cached by method + target, so `Remove(OnTextChanged)` on the same instance does find what `Add` put in.
+  A lambda is a new target each time: keep the delegate you added if it's a lambda.
 
 ### 15. Global-namespace game types shadow your names
 
@@ -116,9 +120,16 @@ Every named argument (`raidSettings`, `takeFromCurrent`) must exist on the 1.3.5
 `transform.Cast<Transform>().FirstOrDefault(...)` doesn't compile. Use `transform.Find(name)` for a direct child, or loop over
 `childCount`.
 
-### 18. Server mods on the 4.1 NuGet packages
+### 18. Server mods on the 4.1 NuGet packages, and tests on the 4.1 game
 
-They compile, and prove nothing about 5.x. See [06](06-server-mods.md).
+Server mods built against the 4.1 NuGet packages compile and prove nothing about 5.x. See [06](06-server-mods.md).
+
+The same goes for tests. A suite that reads the game's `Assembly-CSharp` as metadata (to check members the compiler can't:
+names reached by string, Harmony argument names) still points at 4.1's `EscapeFromTarkov_Data\Managed`, which SPT 5 doesn't have.
+In one port 27 such tests had simply stopped running. To port them, read `BepInEx\interop\Assembly-CSharp.dll` with
+`System.Private.CoreLib` as the core assembly and resolve against `interop`, `BepInEx\core` and the runtime folder, then expect:
+fields as properties of the same name, interfaces as plain classes (check for the handler method, not
+`GetInterfaces()`), and `Il2CppSystem.Action` / `Il2CppSystem.Threading.Tasks.Task` where 4.1 had the `System` ones.
 
 ### 19. Unity 6 asset files
 
@@ -227,6 +238,8 @@ dotnet run --project tools/managedmath -c Release -- src/MyMod/MyMod.csproj MyMo
 ```
 It leaves alone lifted (nullable) operators, setters and anything without a managed copy (quaternion construction,
 `Bounds.Encapsulate`), and reports those. The same goes for struct *fields*: `v.x` is a plain read and was never the problem.
+
+More on measuring and fixing this kind of cost: [11-performance.md](11-performance.md).
 
 ### 29. Reading game objects in a loop allocates
 

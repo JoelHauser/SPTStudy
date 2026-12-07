@@ -12,7 +12,10 @@ namespace @NAMESPACE@
     /// Careful with the hand-over on Unity 6000.5: the ranged Mesh.SetVertices / SetColors / SetNormals /
     /// SetTangents (array, start, length) wrappers have invalid IL and throw InvalidProgramException
     /// (docs/04, trap 27). Ranged SetUVs and SetTriangles work. For vertices and colours, use the
-    /// property setters (mesh.vertices / mesh.colors32), which need an array of exactly Count items.
+    /// property setters (mesh.vertices / mesh.colors32). Those upload the whole backing array, so start the
+    /// capacity small (it doubles as needed) rather than at a worst case: unused tail slots are never indexed
+    /// and draw nothing, but they are uploaded every time. Grow the vertex, colour and UV buffers in step
+    /// (same starting capacity, same number of Adds) so their lengths always match.
     /// </summary>
     internal sealed class Il2CppBuffer<T> where T : unmanaged
     {

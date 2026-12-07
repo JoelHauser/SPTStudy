@@ -83,7 +83,8 @@ inputs (`SetPixels32`...) are fine.
 
 `dotnet run --project tools/managedmath -c Release -- <csproj> <Namespace> --write` moves Mathf/Vector/Color/Rect math to managed
 code (trap 28). Run it after the mechanical rewrites, then `tools/unitymath.cs` on the build: what's left should be rare paths.
-For per-frame loops over game objects, hoist field reads out of the loop (trap 29).
+For per-frame loops over game objects, hoist field reads out of the loop (trap 29). Log your own ms/frame and compare it with
+the 4.1 build: [11-performance.md](11-performance.md).
 
 ## 10. Invalid interop wrappers
 

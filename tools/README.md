@@ -66,6 +66,16 @@ dotnet run --project tools/managedmath -c Release -- src/MyMod/MyMod.csproj MyMo
 ```
 It needs `SPT5_PATH` and a project that builds. Commit or back up first; it rewrites files in place.
 
+Notes from building it, for anyone extending these tools:
+- `dotnet build -getItem:ReferencePath` on an up-to-date project returns **no** references. Run
+  `dotnet msbuild <proj> -restore -t:ResolveReferences -getItem:ReferencePath -getItem:Compile` instead.
+- Sources a target writes just before `CoreCompile` (a generated `ModVersion.g.cs`) aren't Compile items at that point; the
+  tool picks up the last build's `obj\Release\**\*.g.cs`.
+- Verify the rewrite with the compiler, not by eye: the first version turned `Color? != null` (a *lifted* Unity operator)
+  into a call that no longer bound. The binding check caught it.
+- In PowerShell, `tool.exe ... | Select-Object -First N` stops the process once it has N lines. A tool that writes files at the
+  end never gets there. Capture the output into a variable first.
+
 ## jitcheck
 
 JIT-compiles interop methods without running them and lists those whose generated IL is invalid (they throw

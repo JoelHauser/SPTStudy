@@ -26,6 +26,7 @@ on day one: what changed, what breaks and how to find out before your users do.
 | [docs/08-assets-ui-imgui.md](docs/08-assets-ui-imgui.md) | Textures and sprites the mod makes, IMGUI, UGUI, Unity 6 asset files |
 | [docs/09-case-studies.md](docs/09-case-studies.md) | Twelve real ports and what each one needed |
 | [docs/10-open-questions.md](docs/10-open-questions.md) | Unverified assumptions and things to check in game |
+| [docs/11-performance.md](docs/11-performance.md) | What crossing into native code costs, how to find it, and what fixed it |
 | [tools/](tools/README.md) | Scripts that do the mechanical part and checkers that catch the silent bugs |
 | [templates/](templates/README.md) | Client `.csproj`, IL2CPP helper classes |
 

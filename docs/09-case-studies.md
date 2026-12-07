@@ -103,6 +103,21 @@ CLASSIFIED was confirmed working after these fixes; ACCESS GRANTED shares them a
 - The **editor tool** extracts the game's icons with AssetsTools.NET, which can't read Unity 6000.5 `Sprite`/`SpriteAtlas` out of
   the box, and most icons are atlas-packed. See [08](08-assets-ui-imgui.md). After the fix it extracts all 1,775 sprites.
 
+## The review pass (after the first game runs)
+
+Once the ports ran, a review of all twelve for bugs and performance found:
+
+| mod | found | fixed by |
+|---|---|---|
+| all ten client mods | ~2,900 Unity math call sites, each native and boxed (trap 28); CLASSIFIED's terminal 0.8 → 3.8 ms/frame vs 4.1 | `tools/managedmath` → 20 left, all rare paths |
+| CLASSIFIED | hologram uploaded a 16,384-slot vertex buffer on every rebuild | buffers start at 1,024 and grow ([11](11-performance.md)) |
+| Name Plate | animated names: new wrappers per letter per frame, a native string copy per frame (trap 29) | reads hoisted, text compared after `TEXT_CHANGED` only |
+| Healthy Inventory | 27 game-shape tests silently not running (they read 4.1's `Managed` folder) | ported to the interop; 147/147 pass (trap 18) |
+| Realistic Insurance | five server patch targets looked up by name | checked against SPT 5's server: all present, argument names match |
+
+Checked and fine: worker threads all attach before touching Unity; no scene searches per frame; Better BepInEx enables its
+`OnGUI` host only while open; Name Plate's `TEXT_CHANGED` unsubscribe finds its delegate (trap 14); `jitcheck` clean.
+
 ## Patterns
 
 - Every client mod needed the plugin/runner split and component registration; the small ones needed little more than that
