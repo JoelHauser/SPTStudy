@@ -273,6 +273,9 @@ Resolve lazily and treat a failure as "leave the default": a renamed icall then 
 the types are missing and the signatures above are what `unity-libs` declares. *Inferred:* the calling convention, copied from
 the interop's own unstripped delegates (`set_prewarmDelegate.Invoke(IntPtr @this, bool value)`); not yet run in game.
 
+**Observed later (trap 36):** on EFT 1.3.5 none of these module icalls resolve: the loader can't name them. The
+technique stands for icalls it can name; check with `tools/icallcheck.cs` first.
+
 The generic `LoadAllAssets<T>` is the easy case: `bundle.LoadAllAssets(Il2CppType.Of<T>())`, then `TryCast<T>()` each result.
 
 ### 31. Patch signatures aren't checked by the compiler
@@ -318,7 +321,9 @@ a `SearchQuery query` struct (text in `_text`).
 A Harmony patch on a generic method's instantiation (`Setup<T>`, through `MakeGenericMethod`) goes through the IL2CPP
 detour for one native method that is shared by every reference-type `T`. Whether Il2CppInterop's Harmony support accepts it
 isn't settled here. Keep the patch in its own try/catch and add a fallback on the first non-generic call that follows it
-(`MedsController.Spawn` after `Setup<T>`), guarded so it only acts when the generic patch didn't run. *Not yet run in game.*
+(`MedsController.Spawn` after `Setup<T>`), guarded so it only acts when the generic patch didn't run. *Observed:* `MedsController.Setup<T>` patched through
+`MakeGenericMethod` fired in game (Il2CppInterop warns that the patch covers every instantiation sharing the body); the
+fallback never ran.
 
 ### 35. A generic your plugin creates may not exist natively
 
@@ -328,3 +333,45 @@ instantiations the game itself used. For a value-type argument there is no share
 `animator.GetCurrentAnimatorClipInfo(layer)` returns an array; `overrideController[clip] = newClip` instead of building the
 `List<KeyValuePair<AnimationClip, AnimationClip>>` that `GetOverrides`/`ApplyOverrides` want. *Inferred* from how IL2CPP
 generates generics; the safe overloads were used instead of testing it.
+
+### 36. "Unstripped" members fail unless the loader can name their icall
+
+Il2CppInterop rebuilds Unity members the game never compiled (you'll see an `<icall>DelegateField` in the interop type instead
+of a `NativeMethodInfoPtr_...`). Their bodies call the engine through `IL2CPP.ResolveICall("UnityEngine.X::Y")`. EFT 1.3.5's
+engine has no plain icall names at all (`UnityPlayer.dll` contains none); the loader answers a name only if it is in its
+table (logged at start-up in `tushonka.log`, "answered from a table" / "replaced under": 544 names) or the game compiled
+the wrapper that calls it. Everything else compiles, passes `jitcheck`, and throws at its first call:
+```
+System.Exception: ICall with signature UnityEngine.Texture2D::SetPixelDataImplSpan_Injected was not resolved
+```
+*Observed* on: `AnimatorOverrideController` creation and `SetClip` (no runtime clip overrides at all),
+`RuntimeAnimatorController.animationClips`, `Texture2D.SetPixelData`, `Gradient.SetKeys`, the four stripped particle
+modules (trap 30), several `ParticleSystem.MainModule` and `ParticleSystemRenderer` setters, `Renderer.GetPropertyBlock`,
+lighting reads (`RenderSettings.sun/ambientProbe`, `LightProbes.GetInterpolatedProbe`), `ReflectionProbe` setters.
+
+`tools/icallcheck.cs` lists every such icall a built plugin can reach, against the table in your `tushonka.log`. Fixes, in
+order of preference: a member the game compiled (`SetPixels32` for `SetPixelData`, `colorKeys`/`alphaKeys` for `SetKeys`); a
+different API that is native (Playables for clip playback: `PlayableGraph`, `AnimationClipPlayable`, `AnimationMixerPlayable`,
+`AnimationPlayableOutput` all are); assets set up in a bundle instead of from code; or asking for the name to be added to the
+loader's table. Guard what's left so a missing icall degrades a feature instead of aborting the method around it.
+
+### 37. One native body can serve hundreds of methods
+
+The IL2CPP build folds identical method bodies. Every `return false;` virtual shares one body, so a patch on
+`MedsController.CanInteract` also runs for ~930 other methods (bot AI checks, `GraphManager.IsInVR`, ...), with
+`__instance` of whatever type called it. Il2CppInterop says so at patch time:
+```
+[Warning:Il2CppInterop] virtual bool EFT.Player+MedsController::CanInteract() shares its native body with 931 other methods
+and the detour runs for all of them ... Patch a method with its own body instead
+```
+Read the load log for that warning after every new patch. If there is no other place to patch, make the patch cheap and safe:
+compare `__instance.Pointer` against a pointer you set elsewhere, and touch no field of `__instance` before that test (reading
+a field through the wrong type reads arbitrary memory).
+
+### 38. Interop instance methods beat your extension methods
+
+An extension method only binds when no instance method of that name fits. The interop adds members you won't expect
+(unstripped ones, trap 36): `AssetBundle` has an instance `LoadAll<T>()`, so an extension `LoadAll<T>(this AssetBundle)` is
+silently never called, and the instance one returned `null` in game. Give helpers names the interop doesn't use
+(`LoadAllOf<T>`), and check what a call binds to when it behaves oddly.
+

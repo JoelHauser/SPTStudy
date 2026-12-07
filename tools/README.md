@@ -55,6 +55,7 @@ On a given DLL or folder:
 | `unitymath.cs <plugin.dll> [top]` | Unity value-type math call sites per method (each one native and boxed, trap 28) |
 | `callees.cs <Assembly or dll> <Type> [regex]` | what a method's body calls: NATIVE (runtime_invoke) or managed |
 | `patchsig.cs <plugin.dll>` | every `[HarmonyPatch]` patch checked against its interop target: target exists, `__instance`/`__result`/named arguments have the target's types, no `___field` (traps 16, 31). Patches made in code (`harmony.Patch`, `ModulePatch`, `TargetMethod`) are listed or not seen: check those by hand |
+| `icallcheck.cs <plugin.dll>` | every "unstripped" icall your plugin can reach that the loader can't name (trap 36): each throws "ICall ... was not resolved" at first call. Needs a `tushonka.log` from one launch |
 
 ## managedmath
 

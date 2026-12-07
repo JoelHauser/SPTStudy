@@ -22,16 +22,20 @@ Things that are assumed, inferred or simply not run yet. If you confirm or refut
   CLASSIFIED's terminal returns from 3.8 to its 4.1 cost of ~0.8 ms/frame hasn't been measured yet. Other interop costs
   (setting `TMP_Text.text`, transform reads) remain and may account for part of it.
 
-- **Native particle-module setters (trap 30).** The icall names and signatures are the game's Unity version's, and the calling
-  convention is the one the interop's own unstripped delegates use, but no smoke, flame or exhale effect built this way has
-  been seen in game yet.
-- **AssetBundles built with an older Unity.** A 2022.3 bundle of animation clips, materials and two built-in shaders
-  (Standard, Legacy Particles) is loaded by a 1.3.5 (Unity 6000.5) client. Unity converts older serialized data on load, but
-  whether the 2022 shader programs run is unknown; the port falls back to `Shader.Find` of the same name and logs which it used.
 - **Patching a neighbour instead of an inlined target (trap 32)** assumes 1.3.5 calls them in 4.1's order.
-- **A generic method's patch (trap 34)** and its non-generic fallback: which one fires.
 - **An injected subclass of a game class** (`SimpleBuffDescription` with its virtual getters overridden, added to the game's
   own list of effect lines). Il2CppInterop supports overriding virtual methods in injected classes; this one is unrun.
+- **Whether the loader's icall table can be completed.** EFT's engine has no plain icall names (trap 36). Unity generates its
+  icall registration in a fixed order per module; if the obfuscation kept that order, pairing a stock 6000.5.7f1 player's
+  registration tables with EFT's by position would name every icall. Unverified; the 544 names the loader already knows
+  would show whether the order holds.
+
+## Seen in game since
+
+- A 2022.3 AssetBundle (clips, materials, the built-in Standard and Legacy Particles shaders) loads in the 1.3.5 client and
+  its shaders run as built; no fallback was needed.
+- A generic method's patch (trap 34) fires.
+
 ## Inferences
 
 - **Why `OnPopulateMesh` crashed (trap 23).** The stack shows our override calling `VertexHelper.Clear` on something that

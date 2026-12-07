@@ -5,7 +5,7 @@ scripts, checkers and templates. Not a mod: nothing here is built into a release
 
 ## Layout
 
-- `docs/01`–`11`: the write-ups in reading order. `04-il2cpp-traps.md` numbers the traps (currently 35); other docs and the
+- `docs/01`–`11`: the write-ups in reading order. `04-il2cpp-traps.md` numbers the traps (currently 38); other docs and the
   tools refer to them by number, so append new traps, never renumber.
 - `tools/`: Python port scripts (rewrite source in place) and C# checkers (file-based apps, `dotnet run x.cs -- ...`), plus two
   projects: `jitcheck/` (invalid interop IL) and `managedmath/` (Roslyn rewriter, Unity math → `templates/UMath.cs`).
