@@ -1,0 +1,66 @@
+# tools
+
+Quick, single-purpose scripts written during the ports. They're regex- and metadata-based, not a framework: **review every
+change they make**.
+
+Requirements: .NET 10 SDK (the `.cs` files are file-based apps, `dotnet run x.cs -- args`), Python 3. Tools that read your
+install take it from the `SPT5_PATH` environment variable: an SPT 5 folder launched once, so `BepInEx\interop` exists.
+
+```powershell
+$env:SPT5_PATH = 'C:\SPT5'
+dotnet run tools/sigs.cs -- SimpleStashPanel Show
+```
+
+## Port scripts (Python, rewrite source in place)
+
+| script | does |
+|---|---|
+| `portplugin.py <Plugin.cs> <PluginClass> <srcdir>` | BepInEx 5 plugin class → BepInEx 6 `BasePlugin` + injected runner MonoBehaviour |
+| `injectctors.py <srcdir>` | adds `(IntPtr ptr) : base(ptr)` to every Unity component class |
+| `il2cppfix.py <srcdir> <namespace>` | `new GameObject(n, typeof(...))`, `as`/`is`/casts on game types → `TryCast`/`Cast`, corner buffers → IL2CPP arrays. Needs `interop-types.txt` from `typenames.cs` |
+| `compbuffers.py <srcdir>` | `GetComponents*(…, List<T>)` buffer overloads → `AddRange(GetComponents*<T>(…))` |
+| `fieldshim.py <srcdir> <namespace>` | `AccessTools.Field` / `Type.GetField` → `Il2CppFields` (copies the template in) |
+| `structctors.py <srcdir>` | `new Color32(…)`, `new Vector3(…)`… → object initializers, keeping Unity's defaults |
+| `keeploaded.py <srcdir> [--skip File.cs:line …]` | `.KeepLoaded()` on created textures, sprites, clips, materials |
+| `fixpack.py <pack.ps1>` | points a pack script at SPT 5 (interop check, `-SPT5.0` zip suffix) |
+| `targets.py <out.json> Name=srcdir …` | collects every patch target (`Type::Method`) from mod sources, for `resolve.cs` |
+| `errs.py` | pipe `dotnet build` into it: unique errors, short file names |
+
+## Checkers (C#, read only)
+
+Against the install (`SPT5_PATH`):
+
+| tool | answers |
+|---|---|
+| `sigs.cs Type[,Type2] [regex]` | members with full signatures |
+| `sigall.cs Type Method` | the method across every interop assembly |
+| `tagged.cs Type [regex]` | methods with caller count and INLINED mark |
+| `inlined.cs Type Method` | raw `[InlinedInto]` / `[CallerCount]` attributes |
+| `paramtype.cs TypeName` | every method taking that type |
+| `retsig2.cs ParamType [ReturnType]` | methods by shape |
+| `defaults.cs Type Method` | parameter default values |
+| `fullnames.cs list.txt` | which full type names exist in 5.x |
+
+On a given DLL or folder:
+
+| tool | answers |
+|---|---|
+| `resolve.cs <interopDir> targets.json` | each target: ok / INLINED / METHOD MISSING / TYPE MISSING |
+| `find.cs <dll> "regex on Type::Method" <max>` | member search |
+| `members.cs <dll> Type[,Type2] [regex]` | method names of a type |
+| `enumv.cs <dll> Enum` | enum values |
+| `meta.cs <dll> stats` | type/method counts |
+| `typenames.cs <interopDir>` | writes `interop-types.txt` (game reference types, for `il2cppfix.py`) |
+| `implicit.cs <plugin.dll>` | every implicit C# array → IL2CPP array copy in your built plugin (trap 3) |
+
+## jitcheck
+
+JIT-compiles interop methods without running them and lists those whose generated IL is invalid (they throw
+`InvalidProgramException` in game, trap 27).
+
+```
+dotnet run --project tools/jitcheck -c Release -- <SPT5> --refs bin/Release/MyMod.dll [more.dll...]
+dotnet run --project tools/jitcheck -c Release -- <SPT5> UnityEngine.CoreModule Mesh [Set.*]
+```
+`--refs` follows calls from your plugin into the interop (three levels deep). It found exactly the two broken `Mesh` wrappers
+that had crashed in game; after the fix, all 1,316 interop methods the loading-screen mods reach compiled.
