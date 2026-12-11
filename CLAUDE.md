@@ -5,7 +5,7 @@ scripts, checkers and templates. Not a mod: nothing here is built into a release
 
 ## Layout
 
-- `docs/01`–`11`: the write-ups in reading order. `04-il2cpp-traps.md` numbers the traps (currently 38); other docs and the
+- `docs/01`–`11`: the write-ups in reading order. `04-il2cpp-traps.md` numbers the traps (currently 42); other docs and the
   tools refer to them by number, so append new traps, never renumber.
 - `tools/`: Python port scripts (rewrite source in place) and C# checkers (file-based apps, `dotnet run x.cs -- ...`), plus two
   projects: `jitcheck/` (invalid interop IL) and `managedmath/` (Roslyn rewriter, Unity math → `templates/UMath.cs`).
@@ -34,8 +34,8 @@ scripts, checkers and templates. Not a mod: nothing here is built into a release
 
 ## Current state (2026-12-10)
 
-- **Docs describe:** SPT 5.0.0 as of 2026-12-03, BepInEx 6.0.0-be.65, Il2CppInterop 1.6.8, .NET 10.0.12 (README line 8,
-  `docs/01-what-changed.md` table).
+- **Docs describe:** first written on SPT 5.0.0 as of 2026-12-03 (be.65, .NET 10.0.12); the README status and the
+  `docs/01-what-changed.md` table now give the 2026-12-10 drop (be.77, Il2CppInterop 1.6.19, .NET 10.0.16).
 - **Since run in game:** two bleeding-edge drops. 2026-12-09: be.75, Il2CppInterop 1.6.18. 2026-12-10: server 5.0.0 a35a2cb,
   SPTushonka d0cce39, be.77, Il2CppInterop 1.6.19, HarmonyX 2.16.1, Doorstop 4.6.0, .NET 10.0.16. EFT 1.3.5.48982 and Unity
   6000.5.7f1 did not change. Each update rebuilds `BepInEx\interop` on its first launch (Cpp2IL ~10 s). All twelve ports
@@ -47,20 +47,12 @@ scripts, checkers and templates. Not a mod: nothing here is built into a release
   `ClearUnearnedQuestFlags`, `AddMissingTutorialFlag`, `AddMissingProfileFields`). Nine constructors and methods changed
   signature; they matter only to code that constructs services instead of injecting them. The release server writes no log
   files (only `sptLogger.Development.json` ships), so its output is console-only.
-- **TODO, docs:**
-  - Bring the version line in the README and `docs/01` up to date.
-  - New traps found in the Smoker port (observed in game, not yet written up):
-    - (a) 1.3.5 moved arm IK into a native batch on `Player` (`ExecuteLocalSceneIkBatch` → `ApplyLocalSceneIkPostBatch` →
-      `IkApply`). Writes made before the solve are lost; steer in an `IkApply` postfix.
-    - (b) An interop wrapper constructor that throws (e.g. `Il2CppReferenceArray<AnimationEvent>` when `il2cpp_array_new`
-      returns null) leaves a finalizer that crashes the game later, on the finalizer thread.
-    - (c) Interop icall names use `+` for nested types (`ParticleSystem+MainModule::...`), but the game answers only `/`.
-    - (d) `IL2CPP.ResolveICall` never throws: for a missing icall it returns a stub that throws "was not resolved" when
-      called.
+- **Done 2026-12-10:** version lines; traps 39–42 from the Smoker port (arm IK batch, throwing wrapper constructor, `+`
+  vs `/` icall names, `ResolveICall` stubs), with dated updates on traps 30, 32 and 36 and docs/10.
 - **TODO, tools:** `icallcheck.cs` reads `tushonka.log`. Since loader 543eed0 that log lists only names already asked for,
-  and "answered from a table" does not prove the call works. So icallcheck now reports false "missing" results (trap 36's
-  counts are stale). The reliable test is `il2cpp_resolve_icall(name) != 0` at runtime, or an actual call. Rework the
-  tool, or document the limit, before quoting its numbers again.
+  and "answered from a table" does not prove the call works. So icallcheck now reports false "missing" results. Its limit
+  is documented in trap 36 and `tools/README.md`. Rework it around `il2cpp_resolve_icall(name) != 0`, which needs a
+  runtime probe (a tiny plugin that checks a name list and logs the result), before quoting its numbers again.
 
 ## Where the evidence lives
 

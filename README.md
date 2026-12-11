@@ -6,7 +6,9 @@ on day one: what changed, what breaks and how to find out before your users do.
 
 > **Status (December 2026).** Everything here was worked out against **SPT 5.0.0 (bleeding edge,
 > 2026-12-03) on EFT 1.3.5.1.48982, Unity 6000.5.7f1, BepInEx 6.0.0-be.65 ("BepInXDX") on .NET 10.0.12**.
-> The ports build, their tests pass and their patch targets check out against the generated interop
+> It has been rechecked on the **2026-12-10 drop (BepInEx be.77, Il2CppInterop 1.6.19, .NET 10.0.16; same EFT
+> and Unity)**: every port rebuilds unchanged and loads without errors. Traps 39–42 come from a later port,
+> an animation mod (Smoker), and were all seen in game. The ports build, their tests pass and their patch targets check out against the generated interop
 > assemblies. Three of the twelve (Ultrawide Stash, Better BepInEx, CLASSIFIED) were confirmed working in game;
 > the crashes and the bugs found in testing are written up in [docs/04](docs/04-il2cpp-traps.md) and
 > [docs/09](docs/09-case-studies.md). Where something is inferred rather than observed, it says so, and
@@ -43,7 +45,7 @@ on day one: what changed, what breaks and how to find out before your users do.
   so check before you patch.
 - **Many IL2CPP bugs compile cleanly.** C# arrays you pass in get copied, private fields became properties, the game's
   collections aren't C# collections, and names written as strings (`TypeByName`, `AccessTools.Field`, `"_field"`)
-  are invisible to the compiler. [docs/04](docs/04-il2cpp-traps.md) lists 38 of them with fixes.
+  are invisible to the compiler. [docs/04](docs/04-il2cpp-traps.md) lists 42 of them with fixes.
 - **Unity math is slow now.** Every `Mathf` call, `Vector`/`Color` operator, even `Vector2.zero`, is a native call with a boxed
   result. One loading screen's per-frame cost went up about 5x with unchanged code. `tools/managedmath` rewrites the math to
   managed copies, verified by the compiler.

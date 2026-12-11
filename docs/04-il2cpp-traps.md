@@ -276,6 +276,13 @@ the interop's own unstripped delegates (`set_prewarmDelegate.Invoke(IntPtr @this
 **Observed later (trap 36):** on EFT 1.3.5 none of these module icalls resolve: the loader can't name them. The
 technique stands for icalls it can name; check with `tools/icallcheck.cs` first.
 
+**Observed later still (traps 41, 42), on loader `d0cce39`:**
+- "Treat a failure as leave the default" catches nothing. `ResolveICall` never fails; the failure comes at the first call.
+  Test with `il2cpp_resolve_icall` first (trap 42).
+- `ShapeModule::set_enabled`, the example above, still doesn't resolve.
+- `ShapeModule::set_angle`, `set_radius` and `set_shapeType` do resolve now, and so do the `MainModule` setters when written
+  with `/`.
+
 The generic `LoadAllAssets<T>` is the easy case: `bundle.LoadAllAssets(Il2CppType.Of<T>())`, then `TryCast<T>()` each result.
 
 ### 31. Patch signatures aren't checked by the compiler
@@ -306,6 +313,10 @@ Before giving up on an `[InlinedInto]` target, look at what it does and where it
 - **A base method inlined into one override**: `ItemView.UpdateStaticInfo` lives on in `GridItemView.UpdateStaticInfo`.
 
 *Inferred:* that 1.3.5 calls them in the same order as 4.1. The neighbours' caller counts (1, from `VisualPass`) fit it.
+
+*Observed since:* a per-stage trace showed the `AdjustElbows` prefix running every frame, inside `VisualPass`. For the
+arms, though, it is not where 4.1's solve reads the targets any more. 1.3.5 moved arm IK into a native batch after
+`VisualPass`, so targets set there are lost. See trap 39.
 
 ### 33. Finding a target by reading its IL doesn't work any more
 
@@ -355,6 +366,21 @@ different API that is native (Playables for clip playback: `PlayableGraph`, `Ani
 `AnimationPlayableOutput` all are); assets set up in a bundle instead of from code; or asking for the name to be added to the
 loader's table. Guard what's left so a missing icall degrades a feature instead of aborting the method around it.
 
+**Update (SPTushonka `543eed0` and later; observed).** The loader now resolves icalls through the game's own resolver, and
+`tushonka.log` lists a name only once something has asked for it. That changes three things:
+- **The list above is out of date.** Of the 54 icalls one mod checks at start-up, 40 resolve on `d0cce39` (tested with
+  `il2cpp_resolve_icall`, trap 42). They include `AnimatorOverrideController` `Internal_Create`/`SetClip`,
+  `Gradient.SetKeys`, `RuntimeAnimatorController.animationClips`, `RenderSettings.sun` and the `ParticleSystem/MainModule`
+  setters. Fourteen still don't: `ShapeModule::set_enabled`, the `ColorOverLifetimeModule` setters,
+  `TextureSheetAnimationModule` `numTilesX/Y`, `LightProbes.GetInterpolatedProbe`, `RenderSettings.ambientProbe`,
+  `Texture2D.SetPixelDataImplSpan`, the `Renderer` property-block reads, `ReflectionProbe` `boxProjection`/`farClipPlane`,
+  `Mesh.FromInstanceID` and `SphericalHarmonicsL2.Evaluate`.
+- **A name that resolves can still fail through the interop.** Nested types are named with `+` there and `/` by the game
+  (trap 41).
+- **`tools/icallcheck.cs` now reports false "missing" results.** It compares against `tushonka.log`, which no longer
+  holds the whole table, and an "answered from a table" line in it doesn't prove the call works either. Test at runtime
+  instead (trap 42).
+
 ### 37. One native body can serve hundreds of methods
 
 The IL2CPP build folds identical method bodies. Every `return false;` virtual shares one body, so a patch on
@@ -374,4 +400,76 @@ An extension method only binds when no instance method of that name fits. The in
 (unstripped ones, trap 36): `AssetBundle` has an instance `LoadAll<T>()`, so an extension `LoadAll<T>(this AssetBundle)` is
 silently never called, and the instance one returned `null` in game. Give helpers names the interop doesn't use
 (`LoadAllOf<T>`), and check what a call binds to when it behaves oddly.
+
+### 39. Arm IK runs in a native batch: steer it after `IkApply`
+
+On 4.1 you moved a hand by setting the FinalIK limb solver's target before the solve (an `IkProcess` postfix). On 1.3.5,
+`IkProcess` is inlined (trap 32), and the FinalIK `LimbIK` components on the arms are disabled. The arms are solved in a
+batch on `Player`. One frame for the local player, traced stage by stage (*observed*):
+
+1. `VisualPass` (`AdjustElbows` runs inside it, and `EnqueueLocalSceneIkPlayer` queues the player's limbs into static
+   native arrays).
+2. `ExecuteLocalSceneIkBatch` solves all queued limbs. It **recomputes each target from the weapon's hand markers inside
+   the solve**, and resets the "interaction" fields.
+3. `ApplyLocalSceneIkPostBatch` writes the solved bones and calls `Player.IkApply`.
+4. `EndLocalSceneIkLateUpdate` rescales the first-person hands.
+5. Render. All of this runs on the main thread.
+
+So anything written before step 2 is thrown away. None of these moved the hand:
+- the solver's `target`/`IKPosition` (from an `AdjustElbows` prefix, `IKSolverLimb.PrepareParallelSolve` or
+  `OnUpdateVirtual`);
+- the batch's own target and interaction arrays, written before `ExecuteLocalSceneIkBatch`.
+
+What works is solving the arm yourself in an **`IkApply` postfix**: after the batch has posed it, and after the game has
+finished the hands. FinalIK's static `IKSolverTrigonometric.Solve(upper, fore, hand, target, bendNormal, 1f)` is native and
+does the same two-bone math 4.1's limb solver did. Then set the hand rotation, then any finger pose. Fingers posed earlier
+get re-gripped to the weapon.
+
+To find a stage like this, write a trace patch. Postfix every candidate method, log the bone you care about after each
+one for a single frame, and compare. One traced frame showed which stage moved the palm.
+
+### 40. A wrapper constructor that throws crashes the game later
+
+`new Il2CppReferenceArray<AnimationEvent>(n)` hit a case where `il2cpp_array_new` returned null. Il2CppObjectBase's
+constructor then threw a `NullReferenceException` while creating the GC handle. The managed object already existed by
+then, so it still had a finalizer. Some time later the .NET finalizer thread ran it, freed GC handle 0, and the game died
+with an access violation in `coreclr.dll`. The stack had nothing to do with the code that caused it, and the managed log
+had no line about it. (*Observed*, from a crash dump.)
+
+- **Triage:** in `dotnet-dump analyze`, `clrthreads` marks the Finalizer thread; `setthread` to it, then `clrstack`
+  (trap 25). A finalizer frame in `Il2CppObjectBase` means a wrapper was half-built earlier.
+- **Fix:** don't construct the wrapper that fails, because catching the exception doesn't stop its finalizer. Here,
+  `AnimationClip.events` was replaced by reading each event through its pointer (`GetEventsInternal`, then
+  `PointerToAnimationEvent` per event), and clearing with `SetEventsInternal(null, 0)`.
+- *Inferred, untested:* where you must build such an array, call `IL2CPP.il2cpp_array_new` yourself, check it for zero,
+  and only then wrap the pointer.
+
+### 41. Interop icall names use `+` for nested types; the game wants `/`
+
+The interop's unstripped members of a nested type resolve their icall with C#'s nested-type separator:
+`UnityEngine.ParticleSystem+MainModule::set_simulationSpace`. Unity's own name, the one the game answers, is
+`UnityEngine.ParticleSystem/MainModule::set_simulationSpace`. So `ps.main.simulationSpace = ...` throws "ICall ... was not
+resolved", even though the same native function resolves under `/`. (*Observed*, for `MainModule`'s `simulationSpace`,
+`scalingMode` and `playOnAwake` setters.)
+
+The fix is to resolve the `/` name yourself and call it through a pointer to the module struct, as in trap 30. Called that
+way, the three setters ran in game without errors. Any nested Unity type is suspect: `ParticleSystem` modules, `Rendering` nested
+structs.
+
+### 42. `IL2CPP.ResolveICall` never fails at resolve time
+
+For an icall the game doesn't have, `IL2CPP.ResolveICall<T>(name)` doesn't throw and doesn't return null. It returns a
+delegate stub that throws `ICall with signature ... was not resolved` **when you call it**. That has two consequences:
+- A try/catch around resolution catches nothing.
+- Setup code that resolves at the start and calls later fails halfway through. In one port, the hands' prop setup threw
+  partway through, and the half-built state then showed the wrong item in game.
+
+Test whether the name exists instead:
+```csharp
+static bool HasICall(string name) => IL2CPP.il2cpp_resolve_icall(name) != IntPtr.Zero;
+```
+Check every engine function the mod needs once at start-up, log the missing ones in one line, and switch those features
+off. Neither "it compiled", "ResolveICall returned", nor an "answered" line in `tushonka.log` shows that a call will work
+(trap 36). Only this check or an actual call does. (*Observed*: on loader `d0cce39` it reports 14 of 54 missing. The
+calls the mod made through names it reported present, the `MainModule` setters among them, ran in game without errors.)
 

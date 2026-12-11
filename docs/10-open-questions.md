@@ -22,19 +22,24 @@ Things that are assumed, inferred or simply not run yet. If you confirm or refut
   CLASSIFIED's terminal returns from 3.8 to its 4.1 cost of ~0.8 ms/frame hasn't been measured yet. Other interop costs
   (setting `TMP_Text.text`, transform reads) remain and may account for part of it.
 
-- **Patching a neighbour instead of an inlined target (trap 32)** assumes 1.3.5 calls them in 4.1's order.
+- **Patching a neighbour instead of an inlined target (trap 32)** assumes 1.3.5 calls them in 4.1's order. For `Player`'s
+  IK it partly held: `AdjustElbows` still runs inside `VisualPass` every frame, but the arm solve moved to a batch after it
+  (trap 39).
 - **An injected subclass of a game class** (`SimpleBuffDescription` with its virtual getters overridden, added to the game's
   own list of effect lines). Il2CppInterop supports overriding virtual methods in injected classes; this one is unrun.
 - **Whether the loader's icall table can be completed.** EFT's engine has no plain icall names (trap 36). Unity generates its
   icall registration in a fixed order per module; if the obfuscation kept that order, pairing a stock 6000.5.7f1 player's
   registration tables with EFT's by position would name every icall. Unverified; the 544 names the loader already knows
-  would show whether the order holds.
+  would show whether the order holds. *Since SPTushonka `543eed0`* the loader resolves through the game's own resolver and
+  more names answer (40 of one mod's 54, trap 36), so this matters less. Why the remaining 14 don't is unknown.
 
 ## Seen in game since
 
 - A 2022.3 AssetBundle (clips, materials, the built-in Standard and Legacy Particles shaders) loads in the 1.3.5 client and
   its shaders run as built; no fallback was needed.
 - A generic method's patch (trap 34) fires.
+- Calling an engine function through `ResolveICall` and a pointer to a module struct (trap 30) runs without errors in game:
+  the `ParticleSystem/MainModule` setters, called this way (trap 41).
 
 ## Inferences
 
